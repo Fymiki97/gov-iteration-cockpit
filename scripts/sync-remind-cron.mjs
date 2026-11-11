@@ -99,8 +99,10 @@ function kdocs(action, params) {
     maxBuffer: 32 * 1024 * 1024,
   });
   const data = JSON.parse(out);
-  if (data.code !== 0) die(`kdocs ${action} 失败: ${data.message}`);
-  return data.data.detail;
+  // 兼容两种返回结构：旧版 { code, data: { detail } }，新版 { result: "ok", detail }（CLI 2.7.x）
+  if (data.result === "ok" && data.detail !== undefined) return data.detail;
+  if (data.code === 0 && data.data?.detail !== undefined) return data.data.detail;
+  die(`kdocs ${action} 失败: ${data.message ?? data.error ?? data.raw ?? JSON.stringify(data).slice(0, 200)}`);
 }
 
 function extractText(value) {
