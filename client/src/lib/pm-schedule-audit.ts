@@ -279,7 +279,7 @@ export function parseAuditRequirements(records: DbsheetRecord[]): AuditRequireme
       productLine,
       expectedVersion: str(f["期望带出版本"]),
       versionLine: line,
-      month: str(f["规划月度"]),
+      month: str(f["排期月度"]) || str(f["规划月度"]) || str(f["规划月份"]) || str(f["计划月份"]),
       planYear: 2027, // 默认设为当前主年份
       onesId: o.id,
       onesUrl: o.url,
