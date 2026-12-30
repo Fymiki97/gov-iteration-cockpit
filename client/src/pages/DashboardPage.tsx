@@ -2454,7 +2454,7 @@ function parseReqs(records: RawRec[]): ReqRow[] {
       productOwner: str(f["产品负责人"]),
       onesId: o.id, onesUrl: o.url,
       modTime: parseModTime(r, f),
-      month: str(f["排期月度"]),
+      month: str(f["排期月度"]) || str(f["规划月度"]) || str(f["规划月份"]) || str(f["计划月份"]),
       ...(() => {
         const keys = Object.keys(f);
         const devKey = keys.find(k => /开发.*实际工作量/.test(k));
