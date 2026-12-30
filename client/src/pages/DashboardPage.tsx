@@ -372,7 +372,7 @@ export function DashboardPage() {
 
   /*  月度迭代情况 (全量、加权进度) */
   const monthDetails: MonthDetail[] = useMemo(() => {
-    const localMonthOrder = ["2&3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月", "未参与排期", "不涉及排期"];
+    const localMonthOrder = ["2&3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月", "不涉及排期", "未参与排期"];
     return Object.entries(stats.byMonth)
       .map(([month, d]) => {
         const st = Object.entries(d.statuses).sort(([, a], [, b]) => a - b).slice(0, 4);
@@ -461,7 +461,7 @@ export function DashboardPage() {
 
   const allIterations = useMemo(() => {
     const raw = uniqSorted(requirements.map(r => getMonth(r)));
-    const localMonthOrder = ["2&3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月", "未参与排期", "不涉及排期"];
+    const localMonthOrder = ["2&3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月", "不涉及排期", "未参与排期"];
     return raw.sort((a, b) => {
       const ai = localMonthOrder.indexOf(a), bi = localMonthOrder.indexOf(b);
       const valA = ai === -1 ? 99 : ai;
