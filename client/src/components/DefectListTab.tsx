@@ -75,6 +75,7 @@ function exportDefectsCsv(rows: DefectRow[]) {
 
 export function DefectListTab() {
   const [defects, setDefects] = useState<DefectRow[]>(() => mergeDefects(SEED_DEFECTS, loadExtraDefects()));
+  const [_onesRows, _setOnesRows] = useState<DefectRow[]>([]);
   const [onesLoading, setOnesLoading] = useState(false);
   const [onesSource, setOnesSource] = useState<"live" | "snapshot" | "">("");
   const [currentTeam, setCurrentTeam] = useState<DefectTeam>(DEFECT_TEAMS[0]);
@@ -126,7 +127,7 @@ export function DefectListTab() {
       try {
         const result = await fetchOnesDefects();
         if (cancelled) return;
-        setOnesRows(result.rows);
+        _setOnesRows(result.rows);
         setOnesSource(result.source);
         setDefects(mergeDefects(result.rows, loadExtraDefects()));
       } catch (err) {
@@ -277,7 +278,7 @@ export function DefectListTab() {
                   setOnesLoading(true);
                   try {
                     const result = await fetchOnesDefects({ refresh: true });
-                    setOnesRows(result.rows);
+                    _setOnesRows(result.rows);
                     setOnesSource(result.source);
                     setDefects(mergeDefects(result.rows, loadExtraDefects()));
                     toast.success(result.source === "snapshot"

@@ -613,16 +613,41 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* 年份切换 Tab 区域 (用户红框标记处) */}
-        <div className={`border-b border-[#E4ECFC] bg-slate-50/50 py-2 px-3`}>
-          <div className="flex items-center justify-between gap-1 bg-white p-1 rounded-lg border border-[#E4ECFC] shadow-sm">
-            {SUPPORTED_YEARS.map((yr) => (
-              <button
-                key={yr}
-                type="button"
-                onClick={() => {
+        {/* 年份切换下拉选择区域 (用户红框标记处) */}
+        <div className={`border-b border-[#E4ECFC] bg-slate-50/50 py-2.5 px-3`}>
+          {sidebarCollapsed ? (
+            <Select
+              value={String(currentYear)}
+              onValueChange={(val) => {
+                const yr = Number(val);
+                setCurrentYear(yr);
+                setSelectedIterations([]);
+                setSelectedStatuses([]);
+                setSelectedOwners([]);
+                setSearchText("");
+                setMilestoneMonth("全部");
+                setMonthlyMonthFilter("全部");
+              }}
+            >
+              <SelectTrigger className="w-full h-8 px-1 text-xs font-semibold border-[#E4ECFC] bg-white flex justify-center text-[#1E3A5F]">
+                <SelectValue placeholder="年份" />
+              </SelectTrigger>
+              <SelectContent>
+                {SUPPORTED_YEARS.map((yr) => (
+                  <SelectItem key={yr} value={String(yr)} className="text-xs font-medium">
+                    {yr.toString().slice(-2)}年
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <div className="space-y-1">
+              <label className="text-[10px] font-semibold text-[#94A3B8] uppercase tracking-wider block px-1">数据年份</label>
+              <Select
+                value={String(currentYear)}
+                onValueChange={(val) => {
+                  const yr = Number(val);
                   setCurrentYear(yr);
-                  // 切换年份时，重置所有筛选状态以避免年份字段不匹配引起的数据空白
                   setSelectedIterations([]);
                   setSelectedStatuses([]);
                   setSelectedOwners([]);
@@ -630,17 +655,20 @@ export function DashboardPage() {
                   setMilestoneMonth("全部");
                   setMonthlyMonthFilter("全部");
                 }}
-                title={`${yr}年度数据`}
-                className={`flex-1 text-center py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${
-                  currentYear === yr
-                    ? "bg-[#1E3A5F] text-white shadow-sm"
-                    : "text-[#64748B] hover:text-[#0F172A] hover:bg-slate-50"
-                }`}
               >
-                {sidebarCollapsed ? `${yr.toString().slice(-2)}年` : `${yr}年`}
-              </button>
-            ))}
-          </div>
+                <SelectTrigger className="w-full h-9 border-[#E4ECFC] bg-white text-xs font-semibold text-[#1E3A5F] shadow-sm">
+                  <SelectValue placeholder="请选择年度" />
+                </SelectTrigger>
+                <SelectContent>
+                  {SUPPORTED_YEARS.map((yr) => (
+                    <SelectItem key={yr} value={String(yr)} className="text-xs font-medium">
+                      📊 {yr}年度数据
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
 
         {/* 导航项 */}
