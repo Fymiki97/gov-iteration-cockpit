@@ -370,10 +370,9 @@ export function DashboardPage() {
     return { total, sumProgress, completed, activeRisks, pct: total > 0 ? Math.round(sumProgress / total) : 0, byMonth, statusCounts, msByMonth, riskByMonth };
   }, [requirements, risks, milestones]);
 
-  const monthOrder = ["2&3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月", "未参与排期"];
-
   /*  月度迭代情况 (全量、加权进度) */
   const monthDetails: MonthDetail[] = useMemo(() => {
+    const localMonthOrder = ["2&3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月", "未参与排期"];
     return Object.entries(stats.byMonth)
       .map(([month, d]) => {
         const st = Object.entries(d.statuses).sort(([, a], [, b]) => a - b).slice(0, 4);
@@ -397,10 +396,10 @@ export function DashboardPage() {
         };
       })
       .sort((a, b) => {
-        const ai = monthOrder.indexOf(a.month), bi = monthOrder.indexOf(b.month);
+        const ai = localMonthOrder.indexOf(a.month), bi = localMonthOrder.indexOf(b.month);
         return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
       });
-  }, [stats, monthOrder]);
+  }, [stats]);
 
   /* === 柱状图数据（按状态权重升序） === */
   const barData = useMemo(() =>
@@ -614,6 +613,36 @@ export function DashboardPage() {
           </div>
         </div>
 
+        {/* 年份切换 Tab 区域 (用户红框标记处) */}
+        <div className={`border-b border-[#E4ECFC] bg-slate-50/50 py-2 px-3`}>
+          <div className="flex items-center justify-between gap-1 bg-white p-1 rounded-lg border border-[#E4ECFC] shadow-sm">
+            {SUPPORTED_YEARS.map((yr) => (
+              <button
+                key={yr}
+                type="button"
+                onClick={() => {
+                  setCurrentYear(yr);
+                  // 切换年份时，重置所有筛选状态以避免年份字段不匹配引起的数据空白
+                  setSelectedIterations([]);
+                  setSelectedStatuses([]);
+                  setSelectedOwners([]);
+                  setSearchText("");
+                  setMilestoneMonth("全部");
+                  setMonthlyMonthFilter("全部");
+                }}
+                title={`${yr}年度数据`}
+                className={`flex-1 text-center py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${
+                  currentYear === yr
+                    ? "bg-[#1E3A5F] text-white shadow-sm"
+                    : "text-[#64748B] hover:text-[#0F172A] hover:bg-slate-50"
+                }`}
+              >
+                {sidebarCollapsed ? `${yr.toString().slice(-2)}年` : `${yr}年`}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* 导航项 */}
         <nav className={`flex-1 py-4 space-y-1 ${sidebarCollapsed ? "px-2" : "px-3"}`}>
           {NAV_ITEMS.map(({ key, label, icon: Icon }) => (
@@ -693,7 +722,8 @@ export function DashboardPage() {
                 </button>
                 <div className="min-w-0">
                   <h1 className="text-lg font-semibold text-[#0F172A] tracking-tight">
-                    {pageTitle} <span className="text-[#2563EB] font-bold">({currentYear}年)</span>
+                    <span className="font-bold text-[#0F172A] mr-1.5">{currentYear}</span>
+                    {pageTitle}
                   </h1>
                   <p className="text-xs text-[#94A3B8] mt-0.5">{pageSubtitle}</p>
                   {lastRefreshTime && (
@@ -705,32 +735,7 @@ export function DashboardPage() {
                 </div>
               </div>
 
-              {/* 年份切换 Switcher (2026 / 2027) */}
-              <div className="flex items-center bg-[#F1F5FD] p-1 rounded-xl shrink-0 border border-[#E4ECFC]">
-                {SUPPORTED_YEARS.map((yr) => (
-                  <button
-                    key={yr}
-                    type="button"
-                    onClick={() => {
-                      setCurrentYear(yr);
-                      // 切换年份时，重置所有筛选状态以避免年份字段不匹配引起的数据空白
-                      setSelectedIterations([]);
-                      setSelectedStatuses([]);
-                      setSelectedOwners([]);
-                      setSearchText("");
-                      setMilestoneMonth("全部");
-                      setMonthlyMonthFilter("全部");
-                    }}
-                    className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all duration-200 ${
-                      currentYear === yr
-                        ? "bg-white text-[#2563EB] shadow-sm"
-                        : "text-[#64748B] hover:text-[#0F172A]"
-                    }`}
-                  >
-                    {yr}年
-                  </button>
-                ))}
-              </div>
+              {/* 顶层原年份切换 Switcher 已成功迁移到左侧侧边栏红框处，此处保持清爽 */}
             </div>
           </header>
 

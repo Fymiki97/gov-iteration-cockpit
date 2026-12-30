@@ -75,7 +75,6 @@ function exportDefectsCsv(rows: DefectRow[]) {
 
 export function DefectListTab() {
   const [defects, setDefects] = useState<DefectRow[]>(() => mergeDefects(SEED_DEFECTS, loadExtraDefects()));
-  const [onesRows, setOnesRows] = useState<DefectRow[]>([]);
   const [onesLoading, setOnesLoading] = useState(false);
   const [onesSource, setOnesSource] = useState<"live" | "snapshot" | "">("");
   const [currentTeam, setCurrentTeam] = useState<DefectTeam>(DEFECT_TEAMS[0]);
