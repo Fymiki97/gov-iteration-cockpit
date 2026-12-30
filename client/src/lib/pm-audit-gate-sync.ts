@@ -1,8 +1,8 @@
 import type { Wps365Client } from "@ks-open/capability/client/wps365";
 import type { AuditRequirement } from "@/lib/pm-schedule-audit";
 import { GATE_CHECKBOX_FIELD } from "@/lib/pm-schedule-audit";
+import { getYearConfig } from "@/lib/data-source";
 
-export const DBSHEET_FILE_ID = "Dm5Wx1ph11MNih2SbwZurxjFLUZTboQEF";
 export const REQUIREMENT_SHEET_ID = 21;
 const UPDATE_CHUNK_SIZE = 80;
 
@@ -34,13 +34,14 @@ function chunk<T>(items: T[], size: number): T[][] {
 export async function syncGateCheckboxes(
   wps: Wps365Client,
   items: AuditRequirement[],
-  options?: { fileId?: string; sheetId?: number },
+  options?: { fileId?: string; sheetId?: number; year?: number },
 ): Promise<{ updated: number; skipped: number }> {
   const updates = buildGateCheckboxUpdates(items);
   const skipped = items.length - updates.length;
   if (updates.length === 0) return { updated: 0, skipped };
 
-  const fileId = options?.fileId ?? DBSHEET_FILE_ID;
+  const targetYear = options?.year ?? 2027;
+  const fileId = options?.fileId ?? getYearConfig(targetYear).fileId;
   const sheetId = options?.sheetId ?? REQUIREMENT_SHEET_ID;
 
   for (const group of chunk(updates, UPDATE_CHUNK_SIZE)) {

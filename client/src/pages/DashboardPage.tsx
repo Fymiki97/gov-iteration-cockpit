@@ -63,8 +63,9 @@ import { PmScheduleAuditTab } from "@/components/PmScheduleAuditTab";
 import { DefectListTab } from "@/components/DefectListTab";
 import type { DbsheetRecord } from "@/lib/pm-schedule-audit";
 
+import { DEFAULT_YEAR, SUPPORTED_YEARS, getYearConfig } from "@/lib/data-source";
+
 /* ==================== 常量 ==================== */
-const FILE_ID = "Dm5Wx1ph11MNih2SbwZurxjFLUZTboQEF";
 const TAB_OVERVIEW = "overview";
 const TAB_MONTHLY = "monthly";
 const TAB_LIST = "list";
@@ -152,9 +153,9 @@ interface ServerCache {
   risks: SheetPayload | null;
 }
 
-async function readServerCache(): Promise<ServerCache | null> {
+async function readServerCache(year: number): Promise<ServerCache | null> {
   try {
-    const res = await fetch(getAppApiUrl("api/dbsheet-data"), { credentials: "include" });
+    const res = await fetch(getAppApiUrl(`api/dbsheet-data?year=${year}`), { credentials: "include" });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -165,6 +166,7 @@ async function readServerCache(): Promise<ServerCache | null> {
 /* ==================== 主组件 ==================== */
 export function DashboardPage() {
   const [wps, setWps] = useState<Wps365Client | null>(null);
+  const [currentYear, setCurrentYear] = useState<number>(DEFAULT_YEAR);
   const [requirements, setRequirements] = useState<ReqRow[]>([]);
   const [rawRequirements, setRawRequirements] = useState<DbsheetRecord[]>([]);
   const [rawMilestones, setRawMilestones] = useState<DbsheetRecord[]>([]);
@@ -211,30 +213,59 @@ export function DashboardPage() {
   }, []);
 
   /* === 加载数据（silent=true 时不清空已有数据、不显示骨架屏） === */
-  const loadData = useCallback(async (silent = false) => {
+  const loadData = useCallback(async (silent = false, targetYear?: number) => {
+    const activeYear = targetYear ?? currentYear;
     if (silent) { setSilentRefreshing(true); } else { setLoading(true); }
     try {
       let reqRes: SheetPayload | null = null;
       let milRes: SheetPayload | null = null;
       let riskRes: SheetPayload | null = null;
 
+      const cfg = getYearConfig(activeYear);
+
       if (wps) {
         try {
-          const [req, mil, risk] = await Promise.all([
-            wps.dbsheet.listRecords({ file_id: FILE_ID, sheet_id: 21, prefer_id: false, max_records: 2000, page_size: 1000 }),
-            wps.dbsheet.listRecords({ file_id: FILE_ID, sheet_id: 23, prefer_id: false, max_records: 200 }),
-            wps.dbsheet.listRecords({ file_id: FILE_ID, sheet_id: 24, prefer_id: false, max_records: 50 }),
+          // 对需求表进行循环分页拉取，避免 1000 条上限限制
+          let allReqRecords: any[] = [];
+          let reqOffset = "";
+          let finalReqRes: any = null;
+          
+          while (allReqRecords.length < 2000) {
+            const reqPage: any = await wps.dbsheet.listRecords({
+              file_id: cfg.fileId,
+              sheet_id: cfg.sheets.requirements,
+              prefer_id: false,
+              page_size: 1000,
+              ...(reqOffset ? { offset: reqOffset } : {})
+            });
+            const records = reqPage?.data?.records || [];
+            allReqRecords = allReqRecords.concat(records);
+            finalReqRes = reqPage;
+            
+            reqOffset = reqPage?.data?.offset || "";
+            if (!reqOffset || records.length === 0) {
+              break;
+            }
+          }
+          
+          if (finalReqRes && finalReqRes.data) {
+            finalReqRes.data.records = allReqRecords;
+          }
+
+          const [mil, risk] = await Promise.all([
+            wps.dbsheet.listRecords({ file_id: cfg.fileId, sheet_id: cfg.sheets.milestones, prefer_id: false, max_records: 200 }),
+            wps.dbsheet.listRecords({ file_id: cfg.fileId, sheet_id: cfg.sheets.risks, prefer_id: false, max_records: 50 }),
           ]);
-          reqRes = req as SheetPayload;
+          reqRes = finalReqRes as SheetPayload;
           milRes = mil as SheetPayload;
           riskRes = risk as SheetPayload;
         } catch (err) {
-          console.warn("按用户拉取失败，回退服务端缓存:", err);
+          console.warn(`按用户拉取 ${activeYear} 失败，回退服务端缓存:`, err);
         }
       }
 
       if (!reqRes?.data?.records && !milRes?.data?.records && !riskRes?.data?.records) {
-        const cached = await readServerCache();
+        const cached = await readServerCache(activeYear);
         if (cached) {
           reqRes = cached.requirements;
           milRes = cached.milestones;
@@ -286,26 +317,26 @@ export function DashboardPage() {
     } finally {
       if (silent) { setSilentRefreshing(false); } else { setLoading(false); }
     }
-  }, [wps]);
+  }, [wps, currentYear]);
 
   // 首次加载
-  useEffect(() => { if (wps) loadData(false); }, [wps, loadData]);
+  useEffect(() => { if (wps) loadData(false, currentYear); }, [wps, loadData, currentYear]);
 
   // 自动轮询：每 30 秒刷新当前用户数据
   useEffect(() => {
     if (!wps) return;
-    autoRefreshRef.current = setInterval(() => { loadData(true); }, 30_000);
+    autoRefreshRef.current = setInterval(() => { loadData(true, currentYear); }, 30_000);
     return () => { if (autoRefreshRef.current) clearInterval(autoRefreshRef.current); };
-  }, [wps, loadData]);
+  }, [wps, loadData, currentYear]);
 
   // 页面可见性恢复时立即刷新
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") loadData(true);
+      if (document.visibilityState === "visible") loadData(true, currentYear);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [loadData]);
+  }, [loadData, currentYear]);
 
   /* === 全量统计 (加权进度，需求终止权重为0但计入总数) === */
   const stats = useMemo(() => {
@@ -369,7 +400,7 @@ export function DashboardPage() {
         const ai = monthOrder.indexOf(a.month), bi = monthOrder.indexOf(b.month);
         return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
       });
-  }, [stats]);
+  }, [stats, monthOrder]);
 
   /* === 柱状图数据（按状态权重升序） === */
   const barData = useMemo(() =>
@@ -535,7 +566,7 @@ export function DashboardPage() {
 
   const pageTitle = NAV_ITEMS.find(n => n.key === tab)?.label || "政务产研迭代进度看板";
   const pageSubtitle = (() => {
-    const base = "2026政务产品研发迭代规划 · 实时追踪";
+    const base = "政务产品研发迭代规划 · 实时追踪";
     if (tab === TAB_MONTHLY) {
       return monthlyMonthFilter === "全部" ? `${base} · 全部月份对比` : `${base} · 迭代月份：${monthlyMonthFilter}`;
     }
@@ -545,7 +576,7 @@ export function DashboardPage() {
       return `${base} · 时间视图${qf}`;
     }
     if (tab === TAB_PM_AUDIT) {
-      return `${base} · 数据来源《2026年政务产研版本管理》`;
+      return `${base} · 数据来源《政务产研版本管理》`;
     }
     if (tab === TAB_DEFECT) {
       return `${base} · 未修复缺陷催办`;
@@ -573,7 +604,7 @@ export function DashboardPage() {
               {!sidebarCollapsed && (
                 <div>
                   <h1 className="text-base font-bold text-[#0F172A] leading-snug tracking-tight">政务产研迭代进度看板</h1>
-                  <p className="text-[11px] text-[#94A3B8] leading-tight mt-0.5">2026 研发迭代规划</p>
+                  <p className="text-[11px] text-[#94A3B8] leading-tight mt-0.5">研发迭代规划</p>
                 </div>
               )}
             </div>
@@ -655,19 +686,50 @@ export function DashboardPage() {
         {/* 截图区域：含页面标题栏 + 内容 */}
         <div ref={tabContentRef} data-export-root className="flex-1 overflow-y-auto flex flex-col bg-[#F8FAFC]">
           <header className="bg-white border-b border-[#E4ECFC] sticky top-0 z-20">
-            <div className="px-6 md:px-8 py-4 flex items-center gap-3 min-w-0 pr-36 md:pr-40">
-              <button className="md:hidden p-1.5 rounded-lg hover:bg-[#F1F5FD] shrink-0" onClick={() => setSidebarOpen(true)}>
-                <Menu className="w-5 h-5 text-[#64748B]" />
-              </button>
-              <div className="min-w-0">
-                <h1 className="text-lg font-semibold text-[#0F172A] tracking-tight">{pageTitle}</h1>
-                <p className="text-xs text-[#94A3B8] mt-0.5">{pageSubtitle}</p>
-                {lastRefreshTime && (
-                  <p className="text-[11px] text-[#94A3B8] mt-1">
-                    数据更新于 {lastRefreshTime.getFullYear()}-{(lastRefreshTime.getMonth() + 1).toString().padStart(2, "0")}-{lastRefreshTime.getDate().toString().padStart(2, "0")}{" "}
-                    {lastRefreshTime.getHours().toString().padStart(2, "0")}:{lastRefreshTime.getMinutes().toString().padStart(2, "0")}
-                  </p>
-                )}
+            <div className="px-6 md:px-8 py-4 flex items-center justify-between gap-3 min-w-0 pr-36 md:pr-40">
+              <div className="flex items-center gap-3 min-w-0">
+                <button className="md:hidden p-1.5 rounded-lg hover:bg-[#F1F5FD] shrink-0" onClick={() => setSidebarOpen(true)}>
+                  <Menu className="w-5 h-5 text-[#64748B]" />
+                </button>
+                <div className="min-w-0">
+                  <h1 className="text-lg font-semibold text-[#0F172A] tracking-tight">
+                    {pageTitle} <span className="text-[#2563EB] font-bold">({currentYear}年)</span>
+                  </h1>
+                  <p className="text-xs text-[#94A3B8] mt-0.5">{pageSubtitle}</p>
+                  {lastRefreshTime && (
+                    <p className="text-[11px] text-[#94A3B8] mt-1">
+                      数据更新于 {lastRefreshTime.getFullYear()}-{(lastRefreshTime.getMonth() + 1).toString().padStart(2, "0")}-{lastRefreshTime.getDate().toString().padStart(2, "0")}{" "}
+                      {lastRefreshTime.getHours().toString().padStart(2, "0")}:{lastRefreshTime.getMinutes().toString().padStart(2, "0")}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* 年份切换 Switcher (2026 / 2027) */}
+              <div className="flex items-center bg-[#F1F5FD] p-1 rounded-xl shrink-0 border border-[#E4ECFC]">
+                {SUPPORTED_YEARS.map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => {
+                      setCurrentYear(yr);
+                      // 切换年份时，重置所有筛选状态以避免年份字段不匹配引起的数据空白
+                      setSelectedIterations([]);
+                      setSelectedStatuses([]);
+                      setSelectedOwners([]);
+                      setSearchText("");
+                      setMilestoneMonth("全部");
+                      setMonthlyMonthFilter("全部");
+                    }}
+                    className={`px-4 py-1.5 text-xs font-semibold rounded-lg transition-all duration-200 ${
+                      currentYear === yr
+                        ? "bg-white text-[#2563EB] shadow-sm"
+                        : "text-[#64748B] hover:text-[#0F172A]"
+                    }`}
+                  >
+                    {yr}年
+                  </button>
+                ))}
               </div>
             </div>
           </header>
@@ -1219,8 +1281,6 @@ export function DashboardPage() {
                 /* === 单月详情视图 === */
                 const md = monthDetails.find(d => d.month === monthlyMonthFilter);
                 if (!md) return <p className="text-sm text-[#94A3B8] py-4 text-center">该月份暂无迭代数据</p>;
-                const allStatuses = Object.entries(stats.byMonth[md.month]?.statuses || {}).sort(([, a], [, b]) => a - b);
-                const statusMax = Math.max(...allStatuses.map(([, c]) => c), 1);
                 const monthMilestones = milestones.filter(m => m.month === md.month).sort((a, b) => (a.eventDate || "zzzz").localeCompare(b.eventDate || "zzzz"));
                 const monthRisks = risks.filter(r => r.iteration === md.month);
                 const monthReqs = requirements.filter(r => getMonth(r) === md.month).sort(compareReqByModTime);
@@ -1331,7 +1391,8 @@ export function DashboardPage() {
                           const pol = (cx: number, cy: number, r: number, deg: number) => ({ x: cx + r * Math.cos(toRad(deg)), y: cy + r * Math.sin(toRad(deg)) });
 
                           let cum = 0;
-                          const segments = allStatuses.map(([name, count], i) => {
+                          const currentMonthStatuses = Object.entries(stats.byMonth[md.month]?.statuses || {}) as [string, number][];
+                          const segments = currentMonthStatuses.map(([name, count], i) => {
                             const pct = md.total > 0 ? count / md.total : 0;
                             const angle = pct * 360;
                             const startAngle = cum;
@@ -1780,6 +1841,7 @@ export function DashboardPage() {
               loading={loading}
               wps={wps}
               onGateSynced={() => loadData(true)}
+              currentYear={currentYear}
             />
           )}
 
@@ -1788,6 +1850,22 @@ export function DashboardPage() {
           )}
 
           {tab === TAB_MILESTONE && (
+            currentYear === 2027 ? (
+              <Card className="shadow-sm border-[#E4ECFC]">
+                <CardContent className="p-12 flex flex-col items-center justify-center text-center">
+                  <div className="w-16 h-16 rounded-full bg-amber-50 flex items-center justify-center mb-4 border border-amber-100 animate-pulse">
+                    <Milestone className="w-8 h-8 text-amber-500" />
+                  </div>
+                  <h3 className="text-base font-semibold text-[#0F172A] mb-2">2027 里程碑视图适配中</h3>
+                  <p className="text-sm text-[#64748B] max-w-md">
+                    2027 年政务产研版本管理《迭代里程碑》表格已调整为“行 = 月份”×“列 = 里程碑类型”的矩阵交叉结构，目前由于两版表结构不同，此页面正在紧急开发适配中。
+                  </p>
+                  <div className="mt-5 px-4 py-2 bg-amber-50/50 rounded-lg text-xs text-amber-700 border border-amber-100 inline-block font-medium">
+                    ✨ 新表结构待适配 · 2026历史视图不受影响，可切换至2026年正常查看
+                  </div>
+                </CardContent>
+              </Card>
+            ) : (
             <div className="space-y-4">
               {/* 顶部工具栏 */}
               <div className="flex items-center gap-3 flex-wrap">
@@ -1896,7 +1974,8 @@ export function DashboardPage() {
                     .sort((a, b) => {
                       const da = parseDate(a.eventDate)?.getTime() ?? Infinity;
                       const db = parseDate(b.eventDate)?.getTime() ?? Infinity;
-                      return da - db;
+                      if (da === db) return 0;
+                      return da < db ? -1 : 1;
                     })[0] || null;
 
                   if (total === 0) return (
@@ -2024,6 +2103,7 @@ export function DashboardPage() {
                 </Card>
               )}
             </div>
+            )
           )}
         </main>
         </div>
@@ -2122,15 +2202,7 @@ function parseModTime(r: RawRec, f: Record<string, unknown>): string {
   );
 }
 
-/** 上传缓存前把时间字段标准化为字符串，避免 JSON 序列化后丢失 */
-function normalizeReqRecords(records: RawRec[]): RawRec[] {
-  return records.map(r => {
-    const f = fld(r);
-    const modTime = parseModTime(r, f);
-    if (!modTime) return r;
-    return { ...r, last_modified_time: modTime, fields: { ...f, "最后修改时间": modTime } };
-  });
-}
+ 
 
 function modTimeToMs(t: string): number {
   if (!t) return 0;
@@ -2192,40 +2264,54 @@ function parseDate(s: string): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * 法定节假日与调休上班日，按年度维护。
+ * 数据来源：国务院办公厅关于部分节假日安排的通知。
+ * 新增年度只需在此追加一条；未收录的年度按「周末休息、工作日上班」计算。
+ */
+const HOLIDAY_CALENDAR: Record<number, { holidays: [string, string][]; workdays: string[] }> = {
+  2026: {
+    holidays: [
+      ["2026-01-01", "2026-01-03"], // 元旦
+      ["2026-02-15", "2026-02-23"], // 春节
+      ["2026-04-04", "2026-04-06"], // 清明节
+      ["2026-05-01", "2026-05-05"], // 劳动节
+      ["2026-06-19", "2026-06-21"], // 端午节
+      ["2026-09-25", "2026-09-27"], // 中秋节
+      ["2026-10-01", "2026-10-07"], // 国庆节
+    ],
+    workdays: ["2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09", "2026-09-20", "2026-10-10"],
+  },
+  2027: {
+    holidays: [
+      ["2027-01-01", "2027-01-03"], // 元旦
+      ["2027-02-05", "2027-02-13"], // 春节
+      ["2027-04-03", "2027-04-05"], // 清明节
+      ["2027-05-01", "2027-05-05"], // 劳动节
+      ["2027-06-09", "2027-06-09"], // 端午节
+      ["2027-09-15", "2027-09-15"], // 中秋节
+      ["2027-10-01", "2027-10-07"], // 国庆节
+    ],
+    workdays: ["2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09"],
+  },
+};
+
 /** 计算两个日期之间的工作日天数（不含节假日，含调休上班日） */
 function workingDaysBetween(from: Date, to: Date): number {
-  const holidays = [
-    // 元旦 2026-01-01 ~ 01-03
-    ["2026-01-01", "2026-01-03"],
-    // 春节 2026-02-15 ~ 02-23
-    ["2026-02-15", "2026-02-23"],
-    // 清明节 2026-04-04 ~ 04-06
-    ["2026-04-04", "2026-04-06"],
-    // 劳动节 2026-05-01 ~ 05-05
-    ["2026-05-01", "2026-05-05"],
-    // 端午节 2026-06-19 ~ 06-21
-    ["2026-06-19", "2026-06-21"],
-    // 中秋节 2026-09-25 ~ 09-27
-    ["2026-09-25", "2026-09-27"],
-    // 国庆节 2026-10-01 ~ 10-07
-    ["2026-10-01", "2026-10-07"],
-  ];
-  // 调休上班日（周末变工作日）
-  const workdayOverrides = new Set([
-    "2026-01-04", "2026-02-14", "2026-02-28",
-    "2026-05-09", "2026-09-20", "2026-10-10",
-  ]);
   // 用本地时间取日期字符串，避免 toISOString 的 UTC 偏移
   function localDateStr(d: Date): string {
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
   function isWorkday(d: Date): boolean {
     const ds = localDateStr(d);
-    for (const [s, e] of holidays) {
-      if (ds >= s && ds <= e) return false;
+    const cal = HOLIDAY_CALENDAR[d.getFullYear()];
+    if (cal) {
+      for (const [s, e] of cal.holidays) {
+        if (ds >= s && ds <= e) return false;
+      }
     }
     const dow = d.getDay();
-    if (dow === 0 || dow === 6) return workdayOverrides.has(ds);
+    if (dow === 0 || dow === 6) return cal ? cal.workdays.includes(ds) : false;
     return true;
   }
   let count = 0;

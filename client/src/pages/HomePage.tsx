@@ -1,6 +1,4 @@
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
-import { buttonVariants } from "@/components/ui/button";
 
 type HealthStatus = "loading" | "ok" | "error";
 

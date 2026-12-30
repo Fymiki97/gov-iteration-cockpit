@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, message: "empty payload" });
   }
 
-  setDbsheetCache({
+  setDbsheetCache(2027, {
     requirements: body.requirements ?? null,
     milestones: body.milestones ?? null,
     risks: body.risks ?? null,

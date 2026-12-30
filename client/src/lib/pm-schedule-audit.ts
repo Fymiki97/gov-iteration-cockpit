@@ -280,7 +280,7 @@ export function parseAuditRequirements(records: DbsheetRecord[]): AuditRequireme
       expectedVersion: str(f["期望带出版本"]),
       versionLine: line,
       month: str(f["规划月度"]),
-      planYear: 2026,
+      planYear: 2027, // 默认设为当前主年份
       onesId: o.id,
       onesUrl: o.url,
       deadline: str(f["计划提测时间"]),
@@ -306,9 +306,16 @@ export function matchesExpectedVersion(text: string, year: number, month: number
 }
 
 export function matchesPlanMonth(planMonth: string, year: number, month: number): boolean {
-  if (year !== 2026) return false;
-  if (planMonth === `${month}月`) return true;
-  return planMonth === "2&3月" && (month === 2 || month === 3);
+  const clean = planMonth.trim();
+  if (!clean) return false;
+  
+  // 精确匹配，如 "9月"
+  if (clean === `${month}月`) return true;
+  
+  // 支持复合月份，如 "1&2月", "2&3月", "9月,10月", "9月，10月"
+  // 提取数字并与当前过滤的目标 month 比对
+  const nums = Array.from(clean.matchAll(/\d+/g)).map((m) => parseInt(m[0], 10));
+  return nums.includes(month);
 }
 
 const ONES_ID_TOKEN = /^#?\d+$/;

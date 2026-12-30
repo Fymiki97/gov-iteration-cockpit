@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { ReactNode } from "react";
 import type { Wps365Client } from "@ks-open/capability/client/wps365";
 import { toast } from "sonner";
@@ -79,16 +79,18 @@ export function PmScheduleAuditTab(props: {
   loading?: boolean;
   wps?: Wps365Client | null;
   onGateSynced?: () => void;
+  currentYear?: number; // 增加顶层状态绑定的当前年份
 }) {
+  const defaultYear = props.currentYear ?? 2027;
   const [filterTab, setFilterTab] = useState<FilterTab>("belong");
-  const [belongYear, setBelongYear] = useState(2026);
-  const [belongMonth, setBelongMonth] = useState(9);
-  const [planYear, setPlanYear] = useState(2026);
-  const [planMonth, setPlanMonth] = useState(9);
+  const [belongYear, setBelongYear] = useState(defaultYear);
+  const [belongMonth, setBelongMonth] = useState(1);
+  const [planYear, setPlanYear] = useState(defaultYear);
+  const [planMonth, setPlanMonth] = useState(1);
   const [onesId, setOnesId] = useState("");
   const [appliedOnesId, setAppliedOnesId] = useState("");
-  const [onesYear, setOnesYear] = useState(2026);
-  const [onesMonth, setOnesMonth] = useState(9);
+  const [onesYear, setOnesYear] = useState(defaultYear);
+  const [onesMonth, setOnesMonth] = useState(1);
   const [passOpen, setPassOpen] = useState(false);
   const [failOpen, setFailOpen] = useState(true);
   const [detail, setDetail] = useState<AuditRequirement | null>(null);
@@ -101,8 +103,8 @@ export function PmScheduleAuditTab(props: {
   const [pushContactName, setPushContactName] = useState("PM");
   const [meetingDate, setMeetingDate] = useState("");
   const [meetingSchedule, setMeetingSchedule] = useState("");
-  const [pushYear, setPushYear] = useState(2026);
-  const [pushMonth, setPushMonth] = useState(9);
+  const [pushYear, setPushYear] = useState(props.currentYear ?? 2027);
+  const [pushMonth, setPushMonth] = useState(1);
   const [qaFallbackPerson, setQaFallbackPerson] = useState("");
   const [failGroupBy, setFailGroupBy] = useState<FailGroupBy>("team");
   const [selectedFailCriteria, setSelectedFailCriteria] = useState<string[]>([]);
@@ -110,7 +112,17 @@ export function PmScheduleAuditTab(props: {
   const [selectedOwners, setSelectedOwners] = useState<string[]>([]);
   const [syncingGate, setSyncingGate] = useState(false);
 
+  // 监听外部年份变动更新组件内年度状态
+  useEffect(() => {
+    const yr = props.currentYear ?? 2027;
+    setBelongYear(yr);
+    setPlanYear(yr);
+    setOnesYear(yr);
+    setPushYear(yr);
+  }, [props.currentYear]);
+
   const auditYear = filterTab === "plan" ? planYear : filterTab === "ones" ? onesYear : belongYear;
+  const belongYY = String(belongYear).slice(-2);
   const auditMonth = filterTab === "plan" ? planMonth : filterTab === "ones" ? onesMonth : belongMonth;
   const pushMonthLabel = formatMonthLabel(pushYear, pushMonth);
   const pushContext = {
@@ -276,28 +288,29 @@ export function PmScheduleAuditTab(props: {
     setAppliedOnesId(onesId);
   };
   const resetFilters = () => {
+    const yr = props.currentYear ?? 2027;
     setFailGroupBy("team");
     setSelectedFailCriteria([]);
     setSelectedProductLines([]);
     setSelectedOwners([]);
     if (filterTab === "belong") {
-      setBelongYear(2026);
-      setBelongMonth(9);
+      setBelongYear(yr);
+      setBelongMonth(1);
     } else if (filterTab === "plan") {
-      setPlanYear(2026);
-      setPlanMonth(9);
+      setPlanYear(yr);
+      setPlanMonth(1);
     } else {
       setOnesId("");
       setAppliedOnesId("");
-      setOnesYear(2026);
-      setOnesMonth(9);
+      setOnesYear(yr);
+      setOnesMonth(1);
     }
   };
 
   return (
     <div className="space-y-5">
       {props.loading && (
-        <p className="text-sm text-[#64748B]">正在从《2026年政务产研版本管理》拉取需求...</p>
+        <p className="text-sm text-[#64748B]">正在从《政务产研版本管理》拉取需求...</p>
       )}
       <div className="rounded-xl border border-[#E4ECFC] bg-white px-4 py-3 shadow-sm">
         <Tabs value={filterTab} onValueChange={(val) => setFilterTab(val as FilterTab)}>
@@ -329,7 +342,7 @@ export function PmScheduleAuditTab(props: {
               </button>
             </div>
             <p className="text-[11px] text-[#94A3B8] mt-2">
-              数据来源：金山文档《2026年政务产研版本管理》「需求管理」表。按「期望带出版本」匹配：含 26xx（如 2604）或同时含 26 与「x月」。例如「后端20260409」只算 4 月，不会因日期 09 误入 9 月。自动排除排期结论为「取消」「排期后下车」。「需求-有子需求」「免测技术需求」「WPS协作」「统一平台」统一列为达标。按「所属产品线」分组；工作量仅数字政务事业部负责人计入。
+              数据来源：金山文档《政务产研版本管理》「需求管理」表。按「期望带出版本」匹配：含 {belongYY}xx（如 {belongYY}04）或同时含 {belongYY} 与「x月」。例如「后端{belongYear}0409」只算 4 月，不会因日期 09 误入 9 月。自动排除排期结论为「取消」「排期后下车」。「需求-有子需求」「免测技术需求」「WPS协作」「统一平台」统一列为达标。按「所属产品线」分组；工作量仅数字政务事业部负责人计入。
             </p>
           </TabsContent>
           <TabsContent value="plan" className="mt-3">
@@ -355,7 +368,7 @@ export function PmScheduleAuditTab(props: {
               </button>
             </div>
             <p className="text-[11px] text-[#94A3B8] mt-2">
-              数据来源：金山文档《2026年政务产研版本管理》。按「规划月度」匹配所选月份（2&3月会同时命中 2月和 3月）。自动排除「取消」「排期后下车」。「需求-有子需求」「免测技术需求」「WPS协作」「统一平台」统一列为达标。按「所属产品线」分组；工作量仅数字政务事业部负责人计入。
+              数据来源：金山文档《政务产研版本管理》。按「规划月度」匹配所选月份（2&3月会同时命中 2月和 3月）。自动排除「取消」「排期后下车」。「需求-有子需求」「免测技术需求」「WPS协作」「统一平台」统一列为达标。按「所属产品线」分组；工作量仅数字政务事业部负责人计入。
             </p>
           </TabsContent>
           <TabsContent value="ones" className="mt-3">
