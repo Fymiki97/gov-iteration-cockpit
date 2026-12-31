@@ -1893,22 +1893,6 @@ export function DashboardPage() {
           )}
 
           {tab === TAB_MILESTONE && (
-            currentYear === 2027 ? (
-              <Card className="shadow-sm border-[#E4ECFC]">
-                <CardContent className="p-12 flex flex-col items-center justify-center text-center">
-                  <div className="w-16 h-16 rounded-full bg-amber-50 flex items-center justify-center mb-4 border border-amber-100 animate-pulse">
-                    <Milestone className="w-8 h-8 text-amber-500" />
-                  </div>
-                  <h3 className="text-base font-semibold text-[#0F172A] mb-2">2027 里程碑视图适配中</h3>
-                  <p className="text-sm text-[#64748B] max-w-md">
-                    2027 年政务产研版本管理《迭代里程碑》表格已调整为“行 = 月份”×“列 = 里程碑类型”的矩阵交叉结构，目前由于两版表结构不同，此页面正在紧急开发适配中。
-                  </p>
-                  <div className="mt-5 px-4 py-2 bg-amber-50/50 rounded-lg text-xs text-amber-700 border border-amber-100 inline-block font-medium">
-                    ✨ 新表结构待适配 · 2026历史视图不受影响，可切换至2026年正常查看
-                  </div>
-                </CardContent>
-              </Card>
-            ) : (
             <div className="space-y-4">
               {/* 顶部工具栏 */}
               <div className="flex items-center gap-3 flex-wrap">
@@ -2146,7 +2130,6 @@ export function DashboardPage() {
                 </Card>
               )}
             </div>
-            )
           )}
         </main>
         </div>
@@ -2373,56 +2356,141 @@ function workingDaysBetween(from: Date, to: Date): number {
   return count;
 }
 
-/** sheet23 里程碑解析：从列头提取月份，每个(里程碑, 月)生成一条记录 */
+/** sheet23 里程碑解析：自适应兼容 2026年（行=里程碑，列=月份前缀的各项属性）及 2027年（行=月份，列=里程碑类型计划与实际）的双结构解析引擎 */
 function parseMils(records: RawRec[]): MilestoneRow[] {
   const result: MilestoneRow[] = [];
-  const monthRe = /^(\d+)月/;
-  for (const r of records) {
-    const f = fld(r);
-    const name = str(f["里程碑"]);
-    if (!name) continue;
-    // 按字段名前缀提取月份
-    const monthData: Record<string, { plan: string; actual: string; progress: string; involved: boolean; days: string; note: string }> = {};
-    for (const [key, val] of Object.entries(f)) {
-      const m = key.match(monthRe);
-      if (!m) continue;
-      const month = m[1] + "月";
-      if (!monthData[month]) monthData[month] = { plan: "", actual: "", progress: "", involved: false, days: "", note: "" };
-      if (key.endsWith("计划完成日期")) monthData[month].plan = str(val);
-      else if (key.endsWith("实际完成日期")) monthData[month].actual = str(val);
-      else if (key.endsWith("进度")) monthData[month].progress = str(val);
-      else if (key.endsWith("迭代是否涉及")) monthData[month].involved = val === true || val === "true" || val === "True";
-      else if (key.endsWith("剩余天数")) monthData[month].days = str(val);
-      else if (key.endsWith("备注")) monthData[month].note = str(val);
-    }
-    for (const [month, d] of Object.entries(monthData)) {
-      // 跳过：不涉及且无任何日期数据的月份
-      if (!d.plan) continue;
-      const eventDate = (d.actual || d.plan || "").replace(/\//g, "-");
-      let status = d.progress;
-      if (!status && d.actual) status = "已完成";
-      else if (!status && d.plan) status = "待完成";
-      // 剩余天数 / 延期天数
-      const planDate = parseDate(d.plan.replace(/\//g, "-"));
-      let daysLeft = 0;
-      let delayDays = 0;
-      if (planDate) {
-        const today = new Date(); today.setHours(0, 0, 0, 0);
-        daysLeft = workingDaysBetween(today, planDate);
-        const isNormal = status.includes("正常");
-        if (isNormal) {
-          // 正常完成：不显示任何延期
-          delayDays = 0;
-        } else if (d.actual) {
-          // 有实际完成时间就用实际完成时间计算延期
-          const actualDate = parseDate(d.actual.replace(/\//g, "-"));
-          if (actualDate) delayDays = workingDaysBetween(planDate, actualDate);
-        } else {
-          // 无实际完成时间：用今天计算延期
-          delayDays = workingDaysBetween(planDate, today);
+  if (records.length === 0) return result;
+
+  // 判断是否属于 2027 矩阵表格式（即行数据不是里程碑名字，而是月份，如 "4月"）
+  const r0 = records[0];
+  const f0 = fld(r0);
+  const keys0 = Object.keys(f0);
+  // 看列头中是否明确含有“月份”、“迭代月份”或“排期月度”
+  const monthKey = keys0.find(k => k === "月份" || k === "迭代月份" || k === "排期月度" || k === "月度");
+  // 或者是第一行具有里程碑列，且值不包含“月”
+  const is2027Matrix = !!monthKey || (!f0["里程碑"] && keys0.some(k => k.includes("计划完成日期") && !/^\d+月/.test(k)));
+
+  if (is2027Matrix) {
+    // === 2027 矩阵交叉表结构解析 ===
+    const actualMonthKey = monthKey || "月份";
+    for (const r of records) {
+      const f = fld(r);
+      const rawMonth = str(f[actualMonthKey]) || str(f["里程碑"]); // 兜底首列
+      if (!rawMonth || !rawMonth.includes("月")) continue;
+      const month = rawMonth.trim();
+
+      // 按列名后缀分类提取里程碑：如 “需求排期会计划完成日期” -> 提取出里程碑“需求排期会”的计划属性
+      const mileData: Record<string, { plan: string; actual: string; progress: string; note: string }> = {};
+      for (const [key, val] of Object.entries(f)) {
+        if (key === actualMonthKey || key === "里程碑" || key === "id") continue;
+        
+        // 匹配后缀
+        let mileName = "";
+        let fieldType: "plan" | "actual" | "progress" | "note" | null = null;
+        
+        if (key.endsWith("计划完成日期") || key.endsWith("计划完成时间")) {
+          mileName = key.replace(/计划完成(日期|时间)$/, "");
+          fieldType = "plan";
+        } else if (key.endsWith("实际完成日期") || key.endsWith("实际完成时间")) {
+          mileName = key.replace(/实际完成(日期|时间)$/, "");
+          fieldType = "actual";
+        } else if (key.endsWith("进度") || key.endsWith("状态")) {
+          mileName = key.replace(/(进度|状态)$/, "");
+          fieldType = "progress";
+        } else if (key.endsWith("备注")) {
+          mileName = key.replace(/备注$/, "");
+          fieldType = "note";
+        } else if (key.includes("计划") && !key.includes("实际") && !key.includes("进度") && !key.includes("备注")) {
+          // 兜底某些直接叫计划日期的字段
+          mileName = key.replace(/计划$/, "");
+          fieldType = "plan";
+        } else if (key.includes("实际") && !key.includes("进度") && !key.includes("备注")) {
+          mileName = key.replace(/实际$/, "");
+          fieldType = "actual";
+        }
+
+        if (mileName && fieldType) {
+          mileName = mileName.trim();
+          if (!mileData[mileName]) mileData[mileName] = { plan: "", actual: "", progress: "", note: "" };
+          mileData[mileName][fieldType] = str(val);
         }
       }
-      result.push({ id: r.id || "", name, month, status, eventDate, hasActual: !!d.actual, note: d.note, daysLeft, delayDays });
+
+      for (const [mileName, d] of Object.entries(mileData)) {
+        // 如果没有计划日期，说明此月此里程碑不涉及
+        if (!d.plan) continue;
+        const eventDate = (d.actual || d.plan || "").replace(/\//g, "-");
+        let status = d.progress;
+        if (!status && d.actual) status = "已完成";
+        else if (!status && d.plan) status = "待完成";
+
+        // 剩余天数 / 延期天数计算
+        const planDate = parseDate(d.plan.replace(/\//g, "-"));
+        let daysLeft = 0;
+        let delayDays = 0;
+        if (planDate) {
+          const today = new Date(); today.setHours(0, 0, 0, 0);
+          daysLeft = workingDaysBetween(today, planDate);
+          const isNormal = status.includes("正常") || status.includes("已完成");
+          if (isNormal) {
+            delayDays = 0;
+          } else if (d.actual) {
+            const actualDate = parseDate(d.actual.replace(/\//g, "-"));
+            if (actualDate) delayDays = workingDaysBetween(planDate, actualDate);
+          } else {
+            delayDays = workingDaysBetween(planDate, today);
+          }
+        }
+        result.push({ id: r.id || "", name: mileName, month, status, eventDate, hasActual: !!d.actual, note: d.note, daysLeft, delayDays });
+      }
+    }
+  } else {
+    // === 2026 既有传统结构解析 ===
+    const monthRe = /^(\d+)月/;
+    for (const r of records) {
+      const f = fld(r);
+      const name = str(f["里程碑"]);
+      if (!name) continue;
+      // 按字段名前缀提取月份
+      const monthData: Record<string, { plan: string; actual: string; progress: string; involved: boolean; days: string; note: string }> = {};
+      for (const [key, val] of Object.entries(f)) {
+        const m = key.match(monthRe);
+        if (!m) continue;
+        const month = m[1] + "月";
+        if (!monthData[month]) monthData[month] = { plan: "", actual: "", progress: "", involved: false, days: "", note: "" };
+        if (key.endsWith("计划完成日期")) monthData[month].plan = str(val);
+        else if (key.endsWith("实际完成日期")) monthData[month].actual = str(val);
+        else if (key.endsWith("进度")) monthData[month].progress = str(val);
+        else if (key.endsWith("迭代是否涉及")) monthData[month].involved = val === true || val === "true" || val === "True";
+        else if (key.endsWith("剩余天数")) monthData[month].days = str(val);
+        else if (key.endsWith("备注")) monthData[month].note = str(val);
+      }
+      for (const [month, d] of Object.entries(monthData)) {
+        // 跳过：不涉及且无任何日期数据的月份
+        if (!d.plan) continue;
+        const eventDate = (d.actual || d.plan || "").replace(/\//g, "-");
+        let status = d.progress;
+        if (!status && d.actual) status = "已完成";
+        else if (!status && d.plan) status = "待完成";
+        // 剩余天数 / 延期天数
+        const planDate = parseDate(d.plan.replace(/\//g, "-"));
+        let daysLeft = 0;
+        let delayDays = 0;
+        if (planDate) {
+          const today = new Date(); today.setHours(0, 0, 0, 0);
+          daysLeft = workingDaysBetween(today, planDate);
+          const isNormal = status.includes("正常");
+          if (isNormal) {
+            delayDays = 0;
+          } else if (d.actual) {
+            const actualDate = parseDate(d.actual.replace(/\//g, "-"));
+            if (actualDate) delayDays = workingDaysBetween(planDate, actualDate);
+          } else {
+            delayDays = workingDaysBetween(planDate, today);
+          }
+        }
+        result.push({ id: r.id || "", name, month, status, eventDate, hasActual: !!d.actual, note: d.note, daysLeft, delayDays });
+      }
     }
   }
   return result;
