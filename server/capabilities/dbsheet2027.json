@@ -1,0 +1,19 @@
+{
+  "id": "dbsheet2027",
+  "pluginKey": "wps-dbsheet",
+  "pluginVersion": "1.0.0",
+  "name": "政务看板2027多维表格",
+  "description": "为 2027 年度政务看板提供 kso.dbsheet.readwrite 权限范围",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {}
+  },
+  "formValue": {
+    "file_id": "j1DgSJtW8xMaBtThz4wh1xkv2xgC25NJU"
+  },
+  "authOverride": {
+    "scopes": ["kso.dbsheet.readwrite", "kso.user_base.read"]
+  },
+  "createdAt": 0,
+  "updatedAt": 0
+}
