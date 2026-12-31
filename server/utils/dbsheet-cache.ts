@@ -50,6 +50,9 @@ let appBaseEndpoint = "https://o.wpsgo.com/app/app-base";
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let activeRefreshPromise: Promise<void> | null = null;
 
+// 记录最后一次加载错误
+let lastErrors: Record<string, string> = {};
+
 export function getDbsheetCache(year = 2027): CachedPayload | null {
   return caches[year] || null;
 }
@@ -68,6 +71,7 @@ export function getAutoRefreshStatus() {
     hasCache2026: !!caches[2026],
     hasCache2027: !!caches[2027],
     isRunning: !!refreshTimer,
+    errors: lastErrors,
   };
 }
 
@@ -161,14 +165,18 @@ async function fetchSheetWithPagination(
           continue;
         }
 
-        console.warn(`[auto-refresh] file ${fileId} sheet ${sheetId}: HTTP ${res.status}`, text.slice(0, 200));
+        const errMsg = `HTTP ${res.status}: ${text.slice(0, 150)}`;
+        lastErrors[`file_${fileId}_sheet_${sheetId}`] = errMsg;
+        console.warn(`[auto-refresh] file ${fileId} sheet ${sheetId}: ${errMsg}`);
         break;
       } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
         if (attempt < MAX_RETRIES - 1) {
           await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
           continue;
         }
-        console.warn(`[auto-refresh] file ${fileId} sheet ${sheetId} 网络错误:`, err instanceof Error ? err.message : err);
+        lastErrors[`file_${fileId}_sheet_${sheetId}`] = `NetworkError: ${errMsg}`;
+        console.warn(`[auto-refresh] file ${fileId} sheet ${sheetId} 网络错误:`, errMsg);
         break;
       }
     }

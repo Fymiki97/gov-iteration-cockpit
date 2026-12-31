@@ -30,10 +30,13 @@ export default defineEventHandler(async (event) => {
   }
 
   if (!data) {
-    throw createError({
-      statusCode: 404,
-      message: status.hasToken ? "refresh_failed" : "no_token",
-    });
+    const errorDetails = {
+      error: status.hasToken ? "refresh_failed" : "no_token",
+      status,
+      targetYear,
+      timestamp: Date.now()
+    };
+    return errorDetails;
   }
 
   setResponseHeader(event, "X-Data-Age", String(Date.now() - data.ts));
